@@ -37,6 +37,15 @@
  *     new totals in the reply and saves, all with the game's own functions.
  *   Real Vipconfig requests are not touched.
  *
+ * 4. Paying in Death Metals for real. The server's charge (Kill Coins, then
+ *    SPLithium, then Death Metals) counts your free Death Metals against a
+ *    price but, offline, never takes them: only paid ones were subtracted.
+ *    So whatever cost Death Metals (Express Passes, the Coin Locker, the
+ *    Death Metal stew, time skips, continues) was free while you held enough,
+ *    and the next refresh gave back the ones the screen had taken. 25 bytes of
+ *    that charge are rewritten in place, the same size: free Death Metals
+ *    are taken first, then paid ones for the rest, as the exchange does.
+ *
  * The stews (random stews, every stew offered, a multi pull in one request)
  * moved to lid-stewpull.dll (LiD Stew Multi Pull) in 0.6.0.
  *
@@ -424,12 +433,38 @@ static const unsigned char TEXTICON_PATTERN[] = {
 #define DM_DRAW_FIELD     0x75c
 #define DM_GUIDE_FIELD    0x764
 
+/* ------------------------------------------ paying in Death Metals, really */
+
+/* The server's charge (game+0x1332920 in 1.94), its Death Metal part. ebx is
+ * the price in Death Metals, rdi the user, esi 0; free Death Metals are at
+ * [rdi+0x120], paid ones at [rdi+0x11c]:
+ *   xor esi,esi / test ebx,ebx / jle done /
+ *   mov eax,[rdi+0x120] / mov [rsp+0x30],rbp / test eax,eax / jle paid /
+ *   cmp eax,ebx / jle some / mov ebx,esi / jmp paid / some: sub ebx,eax /
+ *   paid: mov eax,[rdi+0x11c]
+ * The free ones cover the price but are never subtracted. */
+static const unsigned char CHARGE_PATTERN[] = {
+    0x33, 0xF6, 0x85, 0xDB, 0x7E, 0x75,
+    0x8B, 0x87, 0x20, 0x01, 0x00, 0x00, 0x48, 0x89, 0x6C, 0x24, 0x30, 0x85, 0xC0, 0x7E, 0x0A,
+    0x3B, 0xC3, 0x7E, 0x04, 0x8B, 0xDE, 0xEB, 0x02, 0x2B, 0xD8,
+    0x8B, 0x87, 0x1C, 0x01, 0x00, 0x00,
+};
+#define CHARGE_AT 6             /* mov eax,[rdi+0x120] ... sub ebx,eax: 25 bytes */
+/* mov [rsp+0x30],rbp / mov eax,[rdi+0x120] / cmp eax,ebx / cmovg eax,ebx /
+ * sub ebx,eax / sub [rdi+0x120],eax / nop - take min(free, price) from the
+ * free ones; the paid part right after takes the rest, as before. */
+static const unsigned char CHARGE_FIX[25] = {
+    0x48, 0x89, 0x6C, 0x24, 0x30, 0x8B, 0x87, 0x20, 0x01, 0x00, 0x00, 0x3B, 0xC3,
+    0x0F, 0x4F, 0xC3, 0x2B, 0xD8, 0x29, 0x87, 0x20, 0x01, 0x00, 0x00, 0x90,
+};
+
 #define REQUEST_GET_OBJ   (0x258 / 8)
 #define DIRTY             (0x38 / 8)
 
 struct pieces {
     unsigned char *slot, *icon;                 /* currency bar */
     unsigned char *texticon;                    /* the Death Metal sign in text */
+    unsigned char *charge;                      /* the server's Death Metal charge */
     unsigned char *err, *lookup, *built;        /* the server's request handling */
     void *fname_ctor;
     unsigned char *err_text;                    /* L"ERR-0-100" */
@@ -537,6 +572,8 @@ static void find_pieces(unsigned char *base, struct pieces *pc, int quiet)
         pc->icon = hit;
     if (find_exact(text, TEXTICON_PATTERN, sizeof TEXTICON_PATTERN, &hit) == 1)
         pc->texticon = hit;
+    if (find_exact(text, CHARGE_PATTERN, sizeof CHARGE_PATTERN, &hit) == 1)
+        pc->charge = hit;
 
     if (find_all(text, ERR_PATTERN, ERR_MASK, &hit) == 1) {
         pc->err = hit;
@@ -747,6 +784,20 @@ static void patch_texticon(unsigned char *base)
         log_line("text: could not change the Death Metal sign's set-up");
 }
 
+static void patch_charge(unsigned char *base)
+{
+    if (!g_pc.charge) {
+        log_line("Death Metal prices: the server's charge not found exactly once - free Death "
+                 "Metals are still not taken. A game update may have moved it.");
+        return;
+    }
+    if (write_code(g_pc.charge + CHARGE_AT, CHARGE_FIX, sizeof CHARGE_FIX))
+        log_line("Death Metal prices: free Death Metals are taken too (game+0x%llX)",
+                 (unsigned long long)(g_pc.charge + CHARGE_AT - base));
+    else
+        log_line("Death Metal prices: could not change the server's charge");
+}
+
 static void put64(unsigned char *at, const void *v) { memcpy(at, &v, 8); }
 
 static void patch_exchange(unsigned char *base)
@@ -805,6 +856,7 @@ static void patch_game(void)
     patch_slot(base);
     patch_icon(base);
     patch_texticon(base);
+    patch_charge(base);
     patch_exchange(base);
     {
         DWORD old;

@@ -11,6 +11,64 @@
 
 static int fails;
 
+/* The game's own charge, copied out of the exe and run: a user with free and
+ * paid Death Metals pays `price`. Only the Death Metal part runs (no Kill
+ * Coins, no SPLithium), and never short of Death Metals - those paths call
+ * other game code, which the copy cannot reach. */
+#define CHARGE_START 0x6D       /* the pattern's place in the charge */
+#define CHARGE_SIZE  0x103
+struct fake_user { void **vt; unsigned char pad[0x11c - 8]; int paid, free_; };
+static int g_dirty;
+static void fake_dirty(void *self) { (void)self; g_dirty++; }
+static void *g_vt[8];
+typedef int (*charge_fn)(void *user, int medals, int money, int spirit, void *what);
+
+static void run_charge(unsigned char *code, const char *what, int free_, int paid, int price,
+                       int want_free, int want_paid)
+{
+    struct fake_user u;
+    int used;
+    memset(&u, 0, sizeof u);
+    g_vt[7] = (void *)fake_dirty;
+    u.vt = g_vt;
+    u.free_ = free_;
+    u.paid = paid;
+    g_dirty = 0;
+    used = ((charge_fn)code)(&u, price, 0, 0, NULL);
+    printf("  %-8s %d free + %d paid, pays %d -> %d free + %d paid (saved: %s)  %s\n", what, free_,
+           paid, price, u.free_, u.paid, g_dirty ? "yes" : "NO",
+           u.free_ == want_free && u.paid == want_paid && g_dirty ? "ok" : "WRONG");
+    if (u.free_ != want_free || u.paid != want_paid || !g_dirty)
+        fails++;
+    (void)used;
+}
+
+static void check_charge(unsigned char *found)
+{
+    static const unsigned char start[] = {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57};
+    unsigned char *stock, *fixed;
+
+    if (!found || memcmp(found - CHARGE_START, start, sizeof start) != 0) {
+        puts("the charge: not where expected - not run");
+        fails++;
+        return;
+    }
+    stock = VirtualAlloc(NULL, 2 * 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    fixed = stock + 4096;
+    memcpy(stock, found - CHARGE_START, CHARGE_SIZE);
+    memcpy(fixed, found - CHARGE_START, CHARGE_SIZE);
+    write_code(fixed + CHARGE_START + CHARGE_AT, CHARGE_FIX, sizeof CHARGE_FIX);
+
+    puts("\nthe game's charge, run as shipped (free Death Metals are never taken):");
+    run_charge(stock, "stock", 5, 0, 1, 5, 0);
+    puts("and with the plugin's change:");
+    run_charge(fixed, "fixed", 5, 0, 1, 4, 0);
+    run_charge(fixed, "fixed", 3, 0, 3, 0, 0);
+    run_charge(fixed, "fixed", 1, 4, 3, 0, 2);
+    run_charge(fixed, "fixed", 0, 2, 2, 0, 0);
+    run_charge(fixed, "fixed", 7, 7, 0, 7, 7);
+}
+
 static void show(const char *what, unsigned char *base, const void *at, unsigned long long want)
 {
     unsigned long long rva = at ? (unsigned long long)((const unsigned char *)at - base) : 0;
@@ -35,6 +93,7 @@ int main(int argc, char **argv)
     show("currency bar slot loop", base, pc.slot, 0x1499ccf);
     show("currency bar icon place", base, pc.icon, 0x1499b9b);
     show("Death Metal sign in text", base, pc.texticon, 0x1113d56);
+    show("Death Metal charge", base, pc.charge, 0);
     show("request lookup error", base, pc.err, 0x10f7ff7);
     show("  L\"ERR-0-100\"", base, is_wstr(pc.err_text, L"ERR-0-100") ? pc.err_text : NULL, 0);
     show("request lookup", base, pc.lookup, 0x10f7f68);
@@ -50,6 +109,7 @@ int main(int argc, char **argv)
     show("  and its clean-up", base, pc.destroy, 0xe1c9e0);
     printf("\nexchange can be switched on: %s\n", pc.exchange_ok ? "yes" : "NO");
     if (!pc.exchange_ok) fails++;
+    check_charge(pc.charge);
     printf(fails ? "\n%d FAILED\n" : "\nall found\n", fails);
     return fails != 0;
 }

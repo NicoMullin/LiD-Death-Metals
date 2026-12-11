@@ -25,6 +25,20 @@ the Death Metal price and one of these patches puts the screen back:
   filter that leaves every Death Metal stew out of the list.
   - MakeGachaPropertyArray: the filter's jump goes to the next statement, so
     every stew in masters.db is listed again.
+- tfc/revive: Kiwako's continue after a death in the Tower. The server
+  charges the PRD_CONTINUE_<grade> product, which the SQL prices in Death
+  Metals; the death screen (BrgUIMenu_GameOverNew) is made to read, check and
+  show Death Metals:
+  - GetGradeContinuePrice: hands back the Death Metal price in mPrice too, so
+    Kiwako's plate, the flip board and the counter show it.
+  - GetHaveMoney: your Death Metals, not your Kill Coins (the YES check and
+    the counter's start).
+  - Tick: after paying, the Death Metal count at the top of the screen is
+    refreshed, not the Kill Coin one.
+  - DrawMedalNum: the counter shows the Death Metal sign.
+  - BrgUIActor_Prop_FlipBoard.ChangePageTexture, BrgPawn_NpcInsurer.
+    InitializePlate: her flip board and YES plate show the online game's
+    "1 Death Metal" pictures, which the offline release left in the game.
 
 The game's server needs no change for any of them: it charges what masters.db
 says, Kill Coins and Death Metals alike.
@@ -115,7 +129,61 @@ def stew() -> list:
     return [listed]
 
 
-FEATURES = {"vip": vip, "coinlocker": coinlocker, "stew": stew}
+GO = "BrgUIMenu_GameOverNew"
+
+
+def revive() -> list:
+    struct_ref = o(kit.ref_of(PRICE))
+    price_ref = o(kit.ref_of(f"{PRICE}.mPrice"))
+    medal_ref = o(kit.ref_of(f"{PRICE}.mMedal"))
+
+    # OutProductPrice.mPrice = OutProductPrice.mMedal, after the lookup
+    price = kit.fn(f"{GO}.GetGradeContinuePrice", (8, 291, 191))
+    out = b"\x48" + o(kit.ref_of(f"{GO}.GetGradeContinuePrice.OutProductPrice"))
+    lookup = price.stmt_bytes(0xD0, "I:BrgUIBase.mUIManager")
+    copy = (b"\x0f" + b"\x35" + price_ref + struct_ref + b"\x00\x01" + out
+            + b"\x35" + medal_ref + struct_ref + b"\x00\x00" + out)
+    price.divert(0xD0, "I:BrgUIBase.mUIManager", kit.asm().code(lookup).code(copy).code(b"\x04\x0b"))
+
+    # return mUIManager.mUserData.GetMedal(), the expression the Tick's own
+    # Death Metal check uses (state 14: jumpifnot (N150(<GetMedal>, <mMedal>)))
+    tick = kit.fn(f"{GO}.Tick", (831, 23084, 17016))
+    check = tick.stmt_bytes(0x1D9C, "jumpifnot 0x1e05 (N150(I:BrgUIBase.mUIManager")
+    get_medal = check[4:check.index(b"\x35" + medal_ref)]
+    have = kit.fn(f"{GO}.GetHaveMoney", (3, 119, 83))
+    have.divert(0x0, "return N146(", kit.asm().code(b"\x04" + get_medal))
+
+    # after paying: refresh the HUD's Death Metal slot (0), not the Kill Coin one (1)
+    tick.poke(0x23EA, "I:BrgUIBase.mUIManager", b"\x24\x01\x1c", b"\x24\x00\x1c")
+
+    # the counter's sign: l_menu_money -> l_menu_deathmetal
+    drawn = kit.fn(f"{GO}.DrawMedalNum", (43, 2924, 1860))
+    swaps = [(f"{ICONS}.l_menu_money", f"{ICONS}.l_menu_deathmetal", 2),
+             (f"{ICONS}__menu_money", f"{ICONS}__menu_deathmetal", 2),
+             (f"{ICONS}__menu_money.l_icon_menu_money", f"{ICONS}__menu_deathmetal.l_icon_menu_deathmetal", 1),
+             (f"{ICONS}__menu_money.l__guide", f"{ICONS}__menu_deathmetal.l__guide", 1)]
+    for old, new, n in swaps:
+        drawn.poke(0xA8, "Draw_Image_UseGuide(", o(kit.ref_of(old)), o(kit.ref_of(new)), count=n)
+
+    # Kiwako's flip board picks its price page by the Kill Coin price (5,000 to
+    # 50,000 -> pages 4 to 9, the offline release's TX_UI_Insurance_v03_Off00-05);
+    # any other price falls to page 4. Page 3, TX_UI_Insurance_v03, is the
+    # online game's own: "Death Insurance ... (skull) 1". A Death Metal price
+    # is never one of the Kill Coin cases, so the fallback becomes page 3.
+    board = kit.fn("BrgUIActor_Prop_FlipBoard.ChangePageTexture", (48, 2771, 1859))
+    board.poke(0x91, "L:BrgUIActor_Prop_FlipBoard.ChangePageTexture.lLastFlipIndex = 4",
+               b"\x2c\x04", b"\x2c\x03")
+
+    # Her YES plate likewise: MI_Prop_Plate02-07 are the six Kill Coin prices,
+    # MI_Prop_Plate (unnumbered, otherwise unused) the online one.
+    plate = kit.fn("BrgPawn_NpcInsurer.InitializePlate", (26, 465, 345))
+    plate.poke(0x162, "I:BrgPawn_NpcInsurer.mPlateYesMesh",
+               o(kit.ref_of("Prop_Plate.Materials.MI_Prop_Plate02")),
+               o(kit.ref_of("Prop_Plate.Materials.MI_Prop_Plate")))
+    return [price, have, tick, drawn, board, plate]
+
+
+FEATURES = {"vip": vip, "coinlocker": coinlocker, "stew": stew, "revive": revive}
 listing = []
 for name, make in FEATURES.items():
     print(f"--- {name}")

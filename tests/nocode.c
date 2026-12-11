@@ -21,11 +21,12 @@ int main(void)
     printf("%s", log);
     if (!strstr(log, "slot loop not found") || !strstr(log, "icon draw place not found") ||
         !strstr(log, "sign's set-up not found") ||
-        !strstr(log, "exchange stays off")) {
+        !strstr(log, "exchange stays off") || !strstr(log, "charge not found")) {
         puts("FAIL: the log does not say the code was not found");
         fails++;
     }
-    if (strstr(log, "again") || strstr(log, "are answered") || strstr(log, "shows the Death Metal")) {
+    if (strstr(log, "again") || strstr(log, "are answered") || strstr(log, "shows the Death Metal") ||
+        strstr(log, "are taken too")) {
         puts("FAIL: the log says something was changed");
         fails++;
     }

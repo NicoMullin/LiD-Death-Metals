@@ -59,9 +59,16 @@ no longer needs Death Metals. Update both together: Death Metals 0.5.x and
 - **Prices in Death Metals** (mod, 0.2.0 and 0.3.0). Each one is switched on
   and priced in the mod's Configuration tab: Express Passes (on at first, the
   online game's 33 and 6 Death Metals) and the Coin Locker expansion (off at
-  first; the online game sold it for Kill Coins too). The game's server
+  first; the online game sold it for Kill Coins too), and from 0.7.0
+  Kiwako's continue (off at first, one price for every grade). The game's server
   charges whatever `masters.db` says, so only the screens that sell them
   needed changing, back to reading, checking and showing Death Metals.
+- **Death Metal prices really cost Death Metals** (plugin, 0.7.0). The offline
+  server's charge counted your free Death Metals (the ones earned in the game)
+  against a price but never subtracted them; only paid ones were taken. So
+  everything priced in Death Metals was free while you held enough, and the
+  count came back on the next refresh. 25 bytes of the charge are rewritten in
+  place, the same size, so free ones are taken first, then paid ones.
 
 Still to come: the rest of what the online game sold for Death Metals. Time skips for Death Metals
 are the separate [LiD Timers](https://github.com/NicoMullin/LiD-Timers) mod.

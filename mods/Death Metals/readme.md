@@ -33,6 +33,7 @@ Kill Coins. Each one can be put back on its own, with its price, in the mod's
 | Express Pass (30 days), from Uncle Death | Yes         | 33 (online price)      | 165,000          |
 | 1-Day Pass, from Uncle Death             | Yes         | 6 (online price)       | 30,000           |
 | Coin Locker expansion, from Uncle Death  | No          | 2                      | 10,000           |
+| Continue, from Kiwako (any grade)        | No          | 1                      | 5,000 to 50,000  |
 | Death Metal stew, a pull                 | Yes         | 10                     | (not sold)       |
 
 With **Express Passes cost Death Metals** on, Uncle Death's Buy Express Pass
@@ -46,6 +47,18 @@ Required" when you are short, and the confirm message shows the Death Metal
 sign. The **Storage Limit** mod's optional price part sets the same price;
 the manager reports the two as a conflict while both are on, and you would
 pay both prices, so keep only one of them on.
+
+With **Continues cost Death Metals** on, Kiwako's continue after a death in
+the Tower costs Death Metals instead of Kill Coins (5,000 at grade 1 up to
+50,000 at grade 6). One price for every grade, 1 Death Metal at first. Her
+flip board and YES plate go back to the online game's own "1 Death Metal"
+pictures, which the offline release left in the game; they say 1 whatever
+price you set. The counter at the top of the death screen and the YES check
+use your Death Metals; without enough, YES just makes the "no" sound, as it
+does now when your Kill Coins are short. Free continues stay free. It is off
+at first: with it on, a fighter can only be revived on the spot while you have
+the Death Metals. The Barb's Bible page on continues still lists the Kill
+Coin prices.
 
 The **Death Metal stew** is a second stew at the Mushroom Stew shop, "Buy
 decals with Death Metal", as the online game had. Each pull gives one random
@@ -79,6 +92,14 @@ exchanged.
 The Death Metal sign in messages (the quest window, the Coin Locker confirm)
 needs `lid-deathmetals.dll` 0.3.0 or later. Without it those messages show the
 Kill Coin sign next to a Death Metal amount.
+
+Anything priced in Death Metals (Express Passes, the Coin Locker, the Death
+Metal stew, continues, and the time skips of LiD Timers) needs
+`lid-deathmetals.dll` 0.7.0 or later to really cost them. The offline game's
+server counts your free Death Metals - the ones you earn in the game - against
+a price but never takes them, so before 0.7.0 those things were free while you
+had enough: the screen took the Death Metals and the next refresh gave them
+back. The plugin makes the server take free ones first, then paid ones.
 
 The Death Metal stew needs `lid-stewpull.dll`, the plugin of
 [LiD Stew Multi Pull](https://github.com/NicoMullin/LiD-Stew-Multi-Pull).
